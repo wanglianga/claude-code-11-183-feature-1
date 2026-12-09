@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: memorial-box-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ccdev
+      POSTGRES_PASSWORD: ccdev
+      POSTGRES_DB: ccdev
+    # 数据库仅在 compose 内网暴露给 app；本机裸机开发直接使用容器自带的
+    # PostgreSQL（127.0.0.1:5432, ccdev/ccdev），无需映射端口。
+    volumes:
+      - memorial_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ccdev -d ccdev"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: memorial-box-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # 与 db 服务的 POSTGRES_* 保持一致；本地裸机开发时改用
+      # postgresql://ccdev:ccdev@127.0.0.1:5432/ccdev（见 .env.example）。
+      DATABASE_URL: postgresql://ccdev:ccdev@db:5432/ccdev
+      PORT: "4000"
+      NODE_ENV: production
+      DATA_DIR: /app/data
+      WEB_DIST_DIR: /app/web/dist
+    ports:
+      - "4000:4000"
+    volumes:
+      - memorial_data:/app/data
+
+volumes:
+  memorial_pgdata:
+  memorial_data:

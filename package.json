@@ -1,0 +1,36 @@
+{
+  "name": "private-memorial-box",
+  "version": "1.0.0",
+  "private": true,
+  "description": "私人纪念盒 — React + TypeScript + Node.js/Express + PostgreSQL 的家庭留言权限交付",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build:server": "tsc -p server/tsconfig.json",
+    "build:web": "tsc -p web/tsconfig.json && vite build --config web/vite.config.ts",
+    "build": "npm run build:server && npm run build:web",
+    "seed": "node server/dist/seed.js",
+    "seed:reset": "node server/dist/seed.js --reset",
+    "start": "node server/dist/index.js",
+    "dev:server": "tsx watch server/src/index.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "verify": "node tools/verify.mjs",
+    "verify:all": "npm run build && npm run verify"
+  },
+  "dependencies": {
+    "express": "4.21.2",
+    "pg": "8.16.3"
+  },
+  "devDependencies": {
+    "@types/express": "4.17.21",
+    "@types/node": "22.10.5",
+    "@types/pg": "8.11.10",
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5",
+    "@vitejs/plugin-react": "4.3.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "tsx": "4.19.2",
+    "typescript": "5.7.3",
+    "vite": "6.0.7"
+  }
+}
