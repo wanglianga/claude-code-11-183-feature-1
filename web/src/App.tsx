@@ -5,9 +5,10 @@ import Reader from './components/Reader';
 import OwnerConsole from './components/OwnerConsole';
 import KeeperConsole from './components/KeeperConsole';
 import MetricsPanel from './components/MetricsPanel';
+import CoReading from './components/CoReading';
 
 type Me = { user: UserInfo; permissions: Permissions };
-type Tab = 'reader' | 'assign' | 'keeper' | 'metrics';
+type Tab = 'reader' | 'co-reading' | 'assign' | 'keeper' | 'metrics';
 
 const ROLE_LABEL: Record<UserInfo['role'], string> = {
   owner: '主人',
@@ -19,7 +20,7 @@ const ROLE_LABEL: Record<UserInfo['role'], string> = {
 export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [booting, setBooting] = useState(true);
-  const [tab, setTab] = useState<Tab>('reader');
+  const [tab, setTab] = useState<Tab>(() => (window.location.hash.startsWith('#/invite') ? 'co-reading' : 'reader'));
 
   useEffect(() => {
     api
@@ -27,6 +28,15 @@ export default function App() {
       .then(setMe)
       .catch(() => setMe(null))
       .finally(() => setBooting(false));
+  }, []);
+
+  // 已登录状态下收到邀约链接（含登录后 hash 仍保留的情况），自动跳到共同揭阅页。
+  useEffect(() => {
+    const onHash = () => {
+      if (window.location.hash.startsWith('#/invite')) setTab('co-reading');
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
   const refreshMe = useCallback(async () => {
@@ -55,12 +65,13 @@ export default function App() {
   }
 
   if (!me) {
-    return <Login onLogin={(data) => { setMe(data); setTab('reader'); }} />;
+    return <Login onLogin={(data) => { setMe(data); setTab(window.location.hash.startsWith('#/invite') ? 'co-reading' : 'reader'); }} />;
   }
 
   const { user, permissions } = me;
   const tabs: Array<{ key: Tab; label: string; show: boolean }> = [
     { key: 'reader', label: '📖 阅读纪念盒', show: true },
+    { key: 'co-reading', label: '🤝 共同揭阅', show: true },
     { key: 'assign', label: '🧭 主人指派 / 撤回', show: permissions.canManage },
     { key: 'keeper', label: '🔑 保管人放行', show: permissions.canApprove },
     { key: 'metrics', label: '📊 响应量观测', show: permissions.canManage },
@@ -108,6 +119,7 @@ export default function App() {
 
       <main className="main">
         {tab === 'reader' && <Reader user={user} permissions={permissions} onRefreshMe={refreshMe} />}
+        {tab === 'co-reading' && <CoReading user={user} />}
         {tab === 'assign' && permissions.canManage && <OwnerConsole />}
         {tab === 'keeper' && permissions.canApprove && <KeeperConsole />}
         {tab === 'metrics' && permissions.canManage && <MetricsPanel />}

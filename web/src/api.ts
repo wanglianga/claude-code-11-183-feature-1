@@ -126,6 +126,92 @@ export interface MetricsResponse {
   recent: MetricEvent[];
 }
 
+/* ---------------- 共同揭阅会话 ---------------- */
+
+export type CoPresence = 'invited' | 'present' | 'away' | 'left';
+export type CoClaimDecision = 'pending' | 'accepted' | 'declined';
+
+export interface CoParticipant {
+  userId: number;
+  username: string;
+  displayName: string;
+  role: Role;
+  isHost: boolean;
+  presence: CoPresence;
+  live: boolean;
+  claimDecision: CoClaimDecision;
+  claimReason: string;
+  decidedAt: string | null;
+  joinedAt: string;
+  lastSeenAt: string;
+  lastSeenNoteVersion: number;
+}
+
+export interface CoChapter {
+  id: string;
+  ord: number;
+  title: string;
+}
+
+export interface CoSessionInfo {
+  id: string;
+  status: 'active' | 'ended';
+  hostUserId: number;
+  chapterId: string;
+  chapterSeq: number;
+  chapterVersion: number;
+  noteVersion: number;
+  openedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CoSessionState {
+  session: CoSessionInfo;
+  chapter: CoChapter | null;
+  chapters: CoChapter[];
+  participants: CoParticipant[];
+  my: {
+    userId: number;
+    isHost: boolean;
+    presence: CoPresence;
+    claimDecision: CoClaimDecision;
+    claimReason: string;
+    lastSeenNoteVersion: number;
+  };
+}
+
+export interface CoInvite {
+  userId: number;
+  username: string;
+  token: string;
+  invitePath: string;
+}
+
+export interface CoCreatedState extends CoSessionState {
+  invites: CoInvite[];
+}
+
+export interface CoNoteResponse {
+  note: string;
+  version: number;
+  chapterId: string;
+  chapterVersion: number;
+  serverTime: string;
+}
+
+export interface CoSessionSummary {
+  id: string;
+  status: 'active' | 'ended';
+  chapterId: string;
+  chapterVersion: number;
+  noteVersion: number;
+  isHost: boolean;
+  participantCount: number;
+  presentCount: number;
+  createdAt: string;
+}
+
 export class ApiError extends Error {
   status: number;
   data: unknown;
@@ -270,4 +356,49 @@ export const api = {
   metrics: () => request<MetricsResponse>('/api/admin/metrics', { stage: 'admin-metrics' }),
   overview: () =>
     request<{ photos: number; revoked: number; pendingRequests: number; users: number }>('/api/admin/overview'),
+
+  /* 共同揭阅会话 */
+  coList: () => request<{ sessions: CoSessionSummary[] }>('/api/co-reading/sessions', { stage: 'co-reading' }),
+  coCreate: (inviteeUsernames: string[], note: string, chapterId?: string) =>
+    request<CoCreatedState>('/api/co-reading/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ inviteeUsernames, note, chapterId }),
+      stage: 'co-reading',
+    }),
+  coJoin: (token: string) =>
+    request<CoSessionState>('/api/co-reading/join', { method: 'POST', body: JSON.stringify({ token }), stage: 'co-reading' }),
+  coState: (id: string) =>
+    request<CoSessionState>(`/api/co-reading/sessions/${id}`, { stage: 'co-reading' }),
+  coPresence: (id: string, presence: CoPresence) =>
+    request<{ ok: boolean; presence: CoPresence; claimDecision: CoClaimDecision }>(
+      `/api/co-reading/sessions/${id}/presence`,
+      { method: 'POST', body: JSON.stringify({ presence }), stage: 'co-reading' },
+    ),
+  coClaim: (id: string, decision: 'accepted' | 'declined', reason: string) =>
+    request<{ ok: boolean; userId: number; claimDecision: CoClaimDecision; claimReason: string; decidedAt: string | null }>(
+      `/api/co-reading/sessions/${id}/claim`,
+      { method: 'POST', body: JSON.stringify({ decision, reason }), stage: 'co-reading' },
+    ),
+  coChangeChapter: (id: string, chapterId: string, expectedVersion: number) =>
+    request<{ ok: boolean; changed: boolean; chapterId?: string; chapterVersion: number }>(
+      `/api/co-reading/sessions/${id}/chapter`,
+      { method: 'PUT', body: JSON.stringify({ chapterId, expectedVersion }), stage: 'co-reading' },
+    ),
+  coReplaceNote: (id: string, note: string, expectedVersion: number) =>
+    request<{ ok: boolean; noteVersion: number; sanitizedNote: string }>(
+      `/api/co-reading/sessions/${id}/note`,
+      { method: 'PUT', body: JSON.stringify({ note, expectedVersion }), stage: 'co-reading' },
+    ),
+  coNote: (id: string) =>
+    request<CoNoteResponse>(`/api/co-reading/sessions/${id}/note`, { stage: 'co-reading-note' }),
+  coRotate: (id: string, username: string) =>
+    request<{ ok: boolean; username: string; token: string; invitePath: string }>(
+      `/api/co-reading/sessions/${id}/invites/rotate`,
+      { method: 'POST', body: JSON.stringify({ username }), stage: 'co-reading' },
+    ),
+  coEnd: (id: string) =>
+    request<{ ok: boolean; status: 'active' | 'ended' }>(`/api/co-reading/sessions/${id}/end`, {
+      method: 'POST',
+      stage: 'co-reading',
+    }),
 };

@@ -149,17 +149,71 @@ CREATE TABLE IF NOT EXISTS request_metrics (
 );
 CREATE INDEX IF NOT EXISTS idx_metrics_ts ON request_metrics(ts);
 CREATE INDEX IF NOT EXISTS idx_metrics_route ON request_metrics(route);
+
+/* ---------------- 共同揭阅会话（co-reading） ---------------- */
+
+CREATE TABLE IF NOT EXISTS co_reading_sessions (
+  id TEXT PRIMARY KEY,
+  box_id TEXT NOT NULL REFERENCES boxes(id) ON DELETE CASCADE,
+  host_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','ended')),
+  -- 共享内容：当前章节与随会话单调递增的版本号（乐观锁，迟到旧章节不能覆盖新章节）。
+  chapter_id TEXT NOT NULL,
+  chapter_seq INTEGER NOT NULL,
+  chapter_version INTEGER NOT NULL DEFAULT 1,
+  note TEXT NOT NULL DEFAULT '',
+  note_version INTEGER NOT NULL DEFAULT 0,
+  -- 发起（首次签到）时间：发起后 1 秒内仍在场者可读当次说明。
+  opened_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_co_sessions_host ON co_reading_sessions(host_user_id);
+CREATE INDEX IF NOT EXISTS idx_co_sessions_status ON co_reading_sessions(status);
+
+CREATE TABLE IF NOT EXISTS co_reading_participants (
+  id BIGSERIAL PRIMARY KEY,
+  session_id TEXT NOT NULL REFERENCES co_reading_sessions(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  -- 不透明邀约 token：库内只存 SHA-256，与登录会话同等级保护。
+  invite_hash TEXT NOT NULL,
+  is_host BOOLEAN NOT NULL DEFAULT false,
+  -- 个人状态：invited=已受邀未签到，present=在场（签到/心跳），away=暂离（可回来），left=已退出。
+  presence TEXT NOT NULL DEFAULT 'present' CHECK (presence IN ('invited','present','away','left')),
+  -- 个人领取决定：pending 未决定 / accepted 同意领取 / declined 拒领；按个人保存，不受章节切换影响。
+  claim_decision TEXT NOT NULL DEFAULT 'pending' CHECK (claim_decision IN ('pending','accepted','declined')),
+  claim_reason TEXT NOT NULL DEFAULT '',
+  decided_at TIMESTAMPTZ,
+  -- 该参与者最后读到的说明版本（用于核对“当次说明”到达）。
+  last_seen_note_version INTEGER NOT NULL DEFAULT 0,
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (session_id, user_id),
+  UNIQUE (invite_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_co_participants_session ON co_reading_participants(session_id);
+CREATE INDEX IF NOT EXISTS idx_co_participants_user ON co_reading_participants(user_id);
 `;
 
 export async function migrate(): Promise<void> {
   await pool.query(SCHEMA_SQL);
+  // 幂等升级：早期版本的 presence 约束只有 present/away/left，
+  // 建表语句的 IF NOT EXISTS 不会修改既有约束，这里显式替换为含 invited 的版本。
+  await pool.query(`
+    ALTER TABLE co_reading_participants
+      DROP CONSTRAINT IF EXISTS co_reading_participants_presence_check;
+    ALTER TABLE co_reading_participants
+      ADD CONSTRAINT co_reading_participants_presence_check
+      CHECK (presence IN ('invited','present','away','left'));
+  `);
 }
 
 /** 验证用：清空全部业务表（保留表结构），随后由 seed 重新写入。 */
 export async function resetAllData(): Promise<void> {
   await pool.query(`
     TRUNCATE request_metrics, original_releases, access_requests, sessions,
-             original_entitlements, grants, photos, segments, boxes, users
+             original_entitlements, grants, photos, segments,
+             co_reading_participants, co_reading_sessions, boxes, users
     RESTART IDENTITY CASCADE;
   `);
 }
